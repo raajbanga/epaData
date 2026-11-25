@@ -1,5 +1,6 @@
 import { execSync } from "node:child_process";
 import { and, count, eq, max, sql } from "drizzle-orm";
+import { alias as pgAlias } from "drizzle-orm/pg-core";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import {
@@ -27,7 +28,8 @@ import {
 } from "~/lib/stats";
 import type { TraciFactor } from "~/lib/traci";
 import { unitYearConditions } from "~/server/api/routers/facilities";
-import { db } from "~/server/db";
+import { db, isPostgres } from "~/server/db";
+import { annualRecords as pgAnnualRecords } from "~/server/db/schema.pg";
 import { dataVersion } from "~/server/result-cache";
 import pkg from "../../package.json";
 import {
@@ -46,6 +48,13 @@ import {
 
 /** The same unit's previous year, for the year-over-year variables and the prior-year NOₓ rate. */
 export const prev = alias(annualRecords, "prev");
+/**
+ * The table to join for `prev`. On Postgres, an alias of the Postgres table: the Postgres query
+ * builder would leave a SQLite alias's table name out of the join.
+ */
+export const prevTable = (
+  isPostgres ? pgAlias(pgAnnualRecords, "prev") : prev
+) as typeof prev;
 export const onPrevYear = and(
   eq(prev.unitInternalId, annualRecords.unitInternalId),
   eq(prev.year, sql`${annualRecords.year} - 1`),
@@ -83,7 +92,7 @@ async function selectRows(filters: FilterInput): Promise<AnalysisRow[]> {
     .from(annualRecords)
     .innerJoin(units, eq(annualRecords.unitInternalId, units.id))
     .innerJoin(facilities, eq(annualRecords.facilityId, facilities.id))
-    .leftJoin(prev, onPrevYear)
+    .leftJoin(prevTable, onPrevYear)
     .where(and(...unitYearConditions(filters)));
 }
 

@@ -1,9 +1,9 @@
-import { and, between, desc, eq, sql, sum, type SQL } from "drizzle-orm";
+import { and, between, eq, sql, sum, type SQL } from "drizzle-orm";
 
 import type { FilterInput } from "~/lib/facility-filters";
 import { modelInputs, predict, type ScopeRow } from "~/lib/model";
 import { getFuelTheme } from "~/lib/map-utils";
-import { onPrevYear, prev, sample } from "~/server/analysis";
+import { onPrevYear, prev, prevTable, sample } from "~/server/analysis";
 import { unitYearConditions } from "~/server/api/routers/facilities";
 import { db } from "~/server/db";
 import { annualRecords, facilities, models, units } from "~/server/db/schema";
@@ -35,9 +35,9 @@ const modelRows = (where: SQL | undefined) =>
     .from(annualRecords)
     .innerJoin(units, eq(annualRecords.unitInternalId, units.id))
     .innerJoin(facilities, eq(annualRecords.facilityId, facilities.id))
-    .leftJoin(prev, onPrevYear)
+    .leftJoin(prevTable, onPrevYear)
     .where(where)
-    .orderBy(desc(annualRecords.noxMassTons));
+    .orderBy(sql`${annualRecords.noxMassTons} DESC NULLS LAST`);
 
 export const listModels = () => db.select().from(models).orderBy(models.id);
 

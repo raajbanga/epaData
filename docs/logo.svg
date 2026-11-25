@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">
+  <!-- epaData logo: the site's leaf icon on a light tile. -->
+  <rect width="160" height="160" rx="28" fill="#e9e0d2"/>
+  <g transform="translate(32 32) scale(3)">
+    <path fill="#2a1f16" d="M29 3C13 3 3 10 3 21c0 3 1 5.5 2.5 7.5C8 19 14 14 22 11 15 15.5 10 21 8.2 29.5 10 30.5 12 31 14 31c11 0 15-11 15-28z"/>
+  </g>
+</svg>

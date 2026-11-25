@@ -105,7 +105,7 @@ Full metrics, including persistence, are in `ml/models/metrics.json`.
 `models` table with its preprocessing (medians, log flags, scaling, categories) and
 parameters (Ridge coefficients or the tree's node arrays) as JSON. `src/lib/model.ts`
 replays them in TypeScript, so predictions, sensitivity curves, and scenarios are instant and
-also work on the read-only Vercel build. `src/lib/model.test.ts` checks that it reproduces
+also work on the Vercel build. `src/lib/model.test.ts` checks that it reproduces
 scikit-learn's predictions on 200 test rows (`ml/fixtures/parity.json`) to 10⁻⁶.
 
 ```bash

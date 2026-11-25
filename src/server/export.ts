@@ -22,7 +22,7 @@ import {
   splitFuels,
   rankedUnitYears,
 } from "~/server/api/routers/facilities";
-import { db } from "~/server/db";
+import { db, distinctList } from "~/server/db";
 import {
   annualRecords,
   dataAuditLogs,
@@ -161,7 +161,7 @@ async function unitYearCsv(rows: UnitYearRow[], ranked = false) {
   const flags = await db
     .select({
       id: dataAuditLogs.annualRecordId,
-      flags: sql<string>`GROUP_CONCAT(DISTINCT ${dataAuditLogs.flagType})`,
+      flags: distinctList(dataAuditLogs.flagType),
     })
     .from(dataAuditLogs)
     .where(

@@ -59,7 +59,7 @@ import {
   resolveCampdPublishedThrough,
   syncCampdAnnualEmissions,
 } from "~/server/campd/client";
-import { type db as Database } from "~/server/db";
+import { type db as Database, distinctList } from "~/server/db";
 import { llmFallback } from "~/server/llm-search";
 import {
   annualRecords,
@@ -87,11 +87,11 @@ const facilityMetrics = (years: SQL = sql``) => ({
     SELECT COUNT(*) FROM "units" WHERE "units"."facility_id" = "facilities"."id"
   )`,
   totalCapacityMW: sql<number | null>`(
-    SELECT ROUND(SUM("units"."nameplate_capacity_mw"), 1)
+    SELECT ROUND(CAST(SUM("units"."nameplate_capacity_mw") AS NUMERIC), 1)
     FROM "units" WHERE "units"."facility_id" = "facilities"."id"
   )`,
   totalCo2Tons: sql<number | null>`(
-    SELECT ROUND(SUM("annual_records"."co2_mass_tons"), 0)
+    SELECT ROUND(CAST(SUM("annual_records"."co2_mass_tons") AS NUMERIC), 0)
     FROM "annual_records" WHERE "annual_records"."facility_id" = "facilities"."id"${years}
   )`,
 });
@@ -109,7 +109,7 @@ const perFacility = (years?: SQL) => {
 const largestUnitFuel = sql<string | null>`(
   SELECT "units"."primary_fuel" FROM "units"
   WHERE "units"."facility_id" = "facilities"."id" AND "units"."primary_fuel" IS NOT NULL AND "units"."primary_fuel" != ''
-  ORDER BY "units"."nameplate_capacity_mw" DESC LIMIT 1
+  ORDER BY "units"."nameplate_capacity_mw" DESC NULLS LAST LIMIT 1
 )`;
 
 const facilitySortColumns = (years?: SQL) => {
@@ -216,7 +216,7 @@ const supersededUpload = sql<
 >`(SELECT "original_filename" FROM "datasets" "su" WHERE "su"."id" = "annual_records"."superseded_upload_id")`;
 
 const notBlank = (col: SQLiteColumn) =>
-  sql`${col} IS NOT NULL AND ${col} != ''`;
+  sql`${col} IS NOT NULL AND CAST(${col} AS TEXT) != ''`;
 
 const active = (v?: string): v is string => Boolean(v?.trim()) && v !== "ALL";
 
@@ -419,7 +419,7 @@ function topSelection(f: FilterInput) {
   const joined = sql`FROM "annual_records"
     INNER JOIN "units" ON "annual_records"."unit_internal_id" = "units"."id"
     INNER JOIN "facilities" ON "annual_records"."facility_id" = "facilities"."id"
-    WHERE ${where ?? sql`1`}`;
+    WHERE ${where ?? sql`TRUE`}`;
   const partition = perState(f) ? sql`PARTITION BY "state_code" ` : sql``;
   const rows =
     level === "unit"
@@ -505,7 +505,7 @@ export function rankedFacilities(
       ownerOperator: facilities.ownerOperator,
       ...perFacility(yearRecords),
       primaryFuelsRaw: sql<string | null>`(
-        SELECT GROUP_CONCAT(DISTINCT "units"."primary_fuel") FROM "units" WHERE "units"."facility_id" = "facilities"."id" AND "units"."primary_fuel" IS NOT NULL AND "units"."primary_fuel" != ''
+        SELECT ${distinctList(sql`"units"."primary_fuel"`)} FROM "units" WHERE "units"."facility_id" = "facilities"."id" AND "units"."primary_fuel" IS NOT NULL AND "units"."primary_fuel" != ''
       )`.as("primary_fuels_raw"),
       carbonIntensityLbsMWh: sql<number | null>`(
         SELECT ROUND(${pooledRatio(sql`"annual_records"."co2_mass_tons"`, sql`"annual_records"."gross_generation_mwh"`, 2000)})
@@ -515,12 +515,12 @@ export function rankedFacilities(
         SELECT COUNT(*) FROM "units" WHERE "units"."facility_id" = "facilities"."id" AND (TRIM(COALESCE("units"."so2_controls", '')) != '' OR TRIM(COALESCE("units"."nox_controls", '')) != '' OR TRIM(COALESCE("units"."pm_controls", '')) != '' OR TRIM(COALESCE("units"."hg_controls", '')) != '')
       )`.as("controlled_units_count"),
       totalOperatingHours: sql<number | null>`(
-        SELECT ROUND(SUM("annual_records"."operating_hours"), 0) FROM "annual_records" WHERE "annual_records"."facility_id" = "facilities"."id"${yearRecords}
+        SELECT ROUND(CAST(SUM("annual_records"."operating_hours") AS NUMERIC), 0) FROM "annual_records" WHERE "annual_records"."facility_id" = "facilities"."id"${yearRecords}
       )`.as("total_operating_hours"),
       // The busiest unit's hours in the latest year in scope: the dispatch measure behind the plant role (same as the detail dialog).
       peakUnitHours: sql<number | null>`(
         SELECT "annual_records"."operating_hours" FROM "annual_records" WHERE "annual_records"."facility_id" = "facilities"."id"${yearRecords}
-        ORDER BY "annual_records"."year" DESC, "annual_records"."operating_hours" DESC LIMIT 1
+        ORDER BY "annual_records"."year" DESC, "annual_records"."operating_hours" DESC NULLS LAST LIMIT 1
       )`.as("peak_unit_hours"),
       rank: rankOver(
         facilitySortColumns(yearRecords)[sortBy],
@@ -748,8 +748,8 @@ export const facilitiesRouter = createTRPCRouter({
     const sources = await ctx.db
       .select({
         source: datasets.source,
-        datasets: sql<number>`SUM(NOT ${isSuperseded})`,
-        superseded: sql<number>`SUM(${isSuperseded})`,
+        datasets: sql<number>`COUNT(*) FILTER (WHERE NOT ${isSuperseded})`,
+        superseded: sql<number>`COUNT(*) FILTER (WHERE ${isSuperseded})`,
         lastImportedAt: sql<number>`MAX(${datasets.importedAt})`.mapWith(
           datasets.importedAt,
         ),
@@ -845,7 +845,7 @@ export const facilitiesRouter = createTRPCRouter({
             WHEN lower(${facilities.name}) LIKE ${`${q}%`} THEN 1
             WHEN lower(${facilities.name}) LIKE ${`%${q}%`} THEN 2
             ELSE 3 END`,
-          desc(capacity),
+          sql`${capacity} DESC NULLS LAST`,
           asc(facilities.name),
         )
         .limit(input.limit);
@@ -894,7 +894,7 @@ export const facilitiesRouter = createTRPCRouter({
           ...(named ? [sql`CASE WHEN ${named} THEN 0 ELSE 1 END`] : []),
           sql`CASE WHEN lower(${facilities.name}) LIKE ${`${q}%`} THEN 0 ELSE 1 END`,
           sql`CASE WHEN ${units.operatingStatus} LIKE 'Operating%' THEN 0 ELSE 1 END`,
-          desc(units.nameplateCapacityMW),
+          sql`${units.nameplateCapacityMW} DESC NULLS LAST`,
           asc(facilities.name),
           asc(units.unitId),
         )
@@ -1284,7 +1284,7 @@ export const facilitiesRouter = createTRPCRouter({
               : undefined,
           ),
         )
-        .groupBy(annualRecords.year, annualRecords.datasetId)
+        .groupBy(annualRecords.year, annualRecords.datasetId, datasets.id)
         .orderBy(desc(annualRecords.year));
     }),
 

@@ -21,15 +21,41 @@ environment at `epaDataVENV/bin/python3`).
 Defined and validated in `src/env.js`; `.env.example` lists them all. Only `DATABASE_URL` is
 required. Keys are read on the server only and never sent to the browser.
 
-| Variable                | Required | Purpose                                                                                                                 |
-| :---------------------- | :------- | :---------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`          | yes      | `file:./db.sqlite` (relative paths resolve from the project folder). A value already set in your shell wins over `.env` |
-| `DATABASE_AUTH_TOKEN`   | no       | Only for a remote libSQL/Turso database; leave empty                                                                    |
-| `CAMPD_API`             | no       | EPA API key, sent as the `x-api-key` header. Enables Retrieve, `sync:campd`, and the granular time series               |
-| `OPENROUTER_API_KEY`    | no       | Enables the language-model fallback in description search                                                               |
-| `OPENROUTER_MODEL`      | no       | OpenRouter model ID; default `nvidia/nemotron-3-super-120b-a12b:free`                                                   |
-| `NEXT_PUBLIC_CARTO_API` | no       | CARTO basemap key for the flat map: light or dark tiles to match the theme. Without it, public dark tiles               |
-| `READ_ONLY`             | no       | `true` on a hosted build (Vercel): Upload and Retrieve show a "run it locally" notice and refuse writes                 |
+| Variable                                    | Required | Purpose                                                                                                                 |
+| :------------------------------------------ | :------- | :---------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                              | yes      | `file:./db.sqlite` (relative paths resolve from the project folder). A value already set in your shell wins over `.env` |
+| `DATABASE_AUTH_TOKEN`                       | no       | Only for a remote libSQL/Turso database; leave empty                                                                    |
+| `CAMPD_API`                                 | no       | EPA API key, sent as the `x-api-key` header. Enables Retrieve, `sync:campd`, and the granular time series               |
+| `OPENROUTER_API_KEY`                        | no       | Enables the language-model fallback in description search                                                               |
+| `OPENROUTER_MODEL`                          | no       | OpenRouter model ID; default `nvidia/nemotron-3-super-120b-a12b:free`                                                   |
+| `NEXT_PUBLIC_CARTO_API`                     | no       | CARTO basemap key for the flat map: light or dark tiles to match the theme. Without it, public dark tiles               |
+| `READ_ONLY`                                 | no       | `true` makes a build read-only: Upload and Retrieve show a "run it locally" notice and refuse writes                    |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | no       | Hosted build only ([hosting](#hosting)): uploaded files go through Supabase Storage                                     |
+
+## Hosting
+
+Run locally, epaData uses SQLite and needs nothing below. The live demo runs on Vercel, which
+has no writable disk and no Python, so there it uses [Supabase](https://supabase.com) instead:
+
+- **Database**: when `DATABASE_URL` is a `postgres://` URL (Supabase's transaction pooler), the
+  app connects to Postgres. The tables in `src/server/db/schema.pg.ts` store values the same way
+  as SQLite, so the same queries serve both; `schema-parity.test.ts` keeps the two schemas in step.
+- **Uploads**: the browser uploads the file straight to the private Storage bucket `uploads`
+  (Vercel caps requests at 4.5 MB), and the server reads it from there and archives it.
+  `src/server/parse-upload.ts`, a TypeScript port of `parse_import.py`, reads it;
+  `parse-upload.test.ts` checks that both give the same result.
+- **Keep-alive**: Supabase pauses free projects after a week without activity, so
+  `.github/workflows/supabase-keepalive.yml` calls `/api/health` every three days.
+
+To set up a Supabase project, put its `DATABASE_URL`, `SUPABASE_URL`, and
+`SUPABASE_SERVICE_ROLE_KEY` in `.env.supabase.local` (git-ignored), then:
+
+```bash
+npm run db:pg:migrate   # tables (drizzle-pg/), row-level security, and the uploads bucket
+npm run db:pg:copy      # copy db.sqlite into it (replaces its rows)
+```
+
+Set the same three variables on the Vercel project and deploy with `vercel deploy --prod`.
 
 ## Reproducing the results
 
@@ -66,6 +92,8 @@ with `git restore db.sqlite`, then the numbers above apply again.
 | `npm run format:check` / `format:write` | Prettier check, or rewrite, of the TypeScript, JavaScript, and Markdown files                                                                                                                                                                                                                                             |
 | `npm run db:migrate`                    | Apply migrations in `drizzle/` to `DATABASE_URL`                                                                                                                                                                                                                                                                          |
 | `npm run db:generate`                   | Create a migration after a schema change                                                                                                                                                                                                                                                                                  |
+| `npm run db:pg:generate`                | Create a Postgres migration (`drizzle-pg/`) after changing `schema.pg.ts` ([hosting](#hosting))                                                                                                                                                                                                                           |
+| `npm run db:pg:migrate` / `db:pg:copy`  | Set up the hosted Supabase database and copy `db.sqlite` into it ([hosting](#hosting))                                                                                                                                                                                                                                    |
 | `npm run db:seed`                       | Load facilities and units from CAMPD facility CSV files                                                                                                                                                                                                                                                                   |
 | `npm run db:rebuild`                    | Rebuild the database from facility CSVs and daily-emissions files                                                                                                                                                                                                                                                         |
 | `npm run sync:campd`                    | Fetch annual emissions from the EPA API and store them                                                                                                                                                                                                                                                                    |

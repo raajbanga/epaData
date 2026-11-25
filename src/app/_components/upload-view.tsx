@@ -45,14 +45,55 @@ const STATUS_BADGES: Record<RowStatus, [BadgeVariant, string]> = {
   invalid: ["destructive", "Rejected"],
 };
 
-async function postUpload<T>(file: File, commit: boolean): Promise<T> {
-  const body = new FormData();
-  body.append("file", file);
-  if (commit) body.append("commit", "true");
-  const res = await fetch("/api/upload", { method: "POST", body });
+async function readJson<T>(res: Response): Promise<T> {
   const json = (await res.json()) as T & { error?: string };
   if (!res.ok) throw new Error(json.error ?? "Upload failed.");
   return json;
+}
+
+/**
+ * Where a file was put: on the hosted build, a Supabase Storage path (uploaded once with a signed
+ * URL, so files over Vercel's 4.5 MB request limit work); locally null, and the file goes in the
+ * `/api/upload` request as before.
+ */
+async function stageUpload(file: File): Promise<string | null> {
+  const target = await readJson<
+    { direct: true } | { path: string; signedUrl: string }
+  >(
+    await fetch("/api/upload/url", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: file.name, size: file.size }),
+    }),
+  );
+  if ("direct" in target) return null;
+  const put = await fetch(target.signedUrl, {
+    method: "PUT",
+    headers: { "content-type": file.type || "application/octet-stream" },
+    body: file,
+  });
+  if (!put.ok) throw new Error("The file could not be uploaded.");
+  return target.path;
+}
+
+async function postUpload<T>(
+  file: File,
+  stagedPath: string | null,
+  commit: boolean,
+): Promise<T> {
+  if (stagedPath) {
+    return readJson<T>(
+      await fetch("/api/upload", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ path: stagedPath, name: file.name, commit }),
+      }),
+    );
+  }
+  const body = new FormData();
+  body.append("file", file);
+  if (commit) body.append("commit", "true");
+  return readJson<T>(await fetch("/api/upload", { method: "POST", body }));
 }
 
 /** Upload page: file → Python validation report → approve or cancel → stored records. */
@@ -60,6 +101,7 @@ export function UploadView() {
   const utils = api.useUtils();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [stagedPath, setStagedPath] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,6 +111,7 @@ export function UploadView() {
 
   const reset = () => {
     setFile(null);
+    setStagedPath(null);
     setReport(null);
     setResult(null);
     setError(null);
@@ -97,14 +140,16 @@ export function UploadView() {
       return;
     }
     setFile(selected);
-    void run(async () =>
-      setReport(await postUpload<ImportReport>(selected, false)),
-    );
+    void run(async () => {
+      const staged = await stageUpload(selected);
+      setStagedPath(staged);
+      setReport(await postUpload<ImportReport>(selected, staged, false));
+    });
   };
 
   const approve = (approved: File) =>
     void run(async () => {
-      setResult(await postUpload<ImportResult>(approved, true));
+      setResult(await postUpload<ImportResult>(approved, stagedPath, true));
       void utils.facilities.invalidate();
     });
 

@@ -21,14 +21,21 @@ import {
   storedRecords,
   upsertUnits,
 } from "~/server/ingest";
+import { parseUploadFile } from "~/server/parse-upload";
+import { archiveBytes, archiveUpload, storageEnabled } from "~/server/storage";
 
 const execFileAsync = promisify(execFile);
 
-/** Reads and validates an upload with `scripts/parse_import.py` (via a temp copy). */
+/**
+ * Reads and validates an upload with `scripts/parse_import.py` (via a temp copy). Vercel has no
+ * Python, so the hosted build uses the TypeScript port in `~/server/parse-upload` (same output;
+ * `parse-upload.test.ts` compares them).
+ */
 export async function parseUpload(
   fileName: string,
   bytes: Buffer,
 ): Promise<ParsedUpload> {
+  if (process.env.VERCEL) return parseUploadFile(fileName, bytes);
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "epadata-upload-"));
   const filePath = path.join(dir, `upload${path.extname(fileName)}`);
   try {
@@ -65,19 +72,25 @@ export async function previewUpload(parsed: ParsedUpload) {
 
 /**
  * Stores an upload's valid records as a dataset in one transaction, so a failure leaves nothing
- * behind; with `original`, archives the file under `uploads/` once the import has committed.
+ * behind; with `original`, archives the file under `uploads/` once the import has committed (on
+ * the hosted build, in the Supabase Storage bucket `uploads`, where `original` may be the path
+ * the browser uploaded it to).
  */
 export async function importUpload(
   { records, rejectedRows, summary, reportingYear }: ParsedUpload,
   fileName: string,
-  original?: Buffer,
+  original?: Buffer | string,
 ): Promise<ImportResult> {
   const datasetId = crypto.randomUUID();
   const datasetName = `Upload: ${fileName}`;
   const source = /\.[ct]sv$/i.test(fileName) ? "BULK_CSV" : "BULK_EXCEL";
-  const archivedFile = original
-    ? path.join("uploads", `${datasetId}_${fileName.replace(/[^\w.-]/g, "_")}`)
-    : null;
+  let archivedFile =
+    original && !storageEnabled
+      ? path.join(
+          "uploads",
+          `${datasetId}_${fileName.replace(/[^\w.-]/g, "_")}`,
+        )
+      : null;
 
   const { unitIds, anomalyCount, diff } = await db.transaction(async (tx) => {
     await tx.insert(datasets).values({
@@ -122,9 +135,18 @@ export async function importUpload(
     return { unitIds, anomalyCount, diff };
   });
 
-  if (original && archivedFile) {
+  if (original && archivedFile && typeof original !== "string") {
     await fs.mkdir("uploads", { recursive: true });
     await fs.writeFile(archivedFile, original);
+  } else if (original && storageEnabled) {
+    archivedFile =
+      typeof original === "string"
+        ? await archiveUpload(original, datasetId, fileName)
+        : await archiveBytes(original, datasetId, fileName);
+    await db
+      .update(datasets)
+      .set({ archivedPath: archivedFile })
+      .where(eq(datasets.id, datasetId));
   }
 
   return {

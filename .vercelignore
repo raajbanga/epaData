@@ -1,0 +1,9 @@
+# Not needed by the deployed app (data lives in Supabase).
+db.sqlite
+report
+docs
+epaDataVENV
+csv
+dataImports
+uploads
+.next

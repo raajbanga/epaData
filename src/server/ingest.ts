@@ -1,4 +1,11 @@
-import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  getTableColumns,
+  getTableName,
+  inArray,
+  sql,
+} from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 
 import {
@@ -66,6 +73,8 @@ function conflictSet(
   keys: string[],
   keepExisting: boolean,
 ) {
+  // Qualified: Postgres can't tell the existing row's column from `excluded`'s otherwise.
+  const tableName = getTableName(table);
   return Object.fromEntries(
     Object.entries(getTableColumns(table))
       .filter(([key]) => !keys.includes(key))
@@ -73,8 +82,8 @@ function conflictSet(
         key,
         sql.raw(
           keepExisting
-            ? `COALESCE(excluded.${name}, ${name})`
-            : `excluded.${name}`,
+            ? `COALESCE(excluded."${name}", "${tableName}"."${name}")`
+            : `excluded."${name}"`,
         ),
       ]),
   );

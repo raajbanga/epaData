@@ -1,6 +1,30 @@
-# epaData
+<div align="center">
 
-**Explore, analyze, and predict U.S. power-plant emissions.**
+<img src="docs/logo.svg" width="140" alt="epaData logo: a leaf">
+
+<h1>epaData</h1>
+
+<p>
+<b>Explore, analyze, and predict U.S. power-plant emissions.</b><br>
+Search, map, and chart every unit in the EPA's Clean Air Markets data, check new data before it is saved,<br>
+and ask what-if questions with a built-in NOₓ model. Runs locally on a bundled SQLite database, or online.
+</p>
+
+[![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org)
+[![React 19](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![tRPC 11](https://img.shields.io/badge/tRPC-11-2596BE?logo=trpc&logoColor=white)](https://trpc.io)
+[![SQLite: local](https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org)
+[![Supabase: hosted](https://img.shields.io/badge/Supabase-hosted-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com)
+[![Vercel: live](https://img.shields.io/badge/Vercel-live-000000?logo=vercel&logoColor=white)](https://epadata.vercel.app)
+[![Python: scikit-learn](https://img.shields.io/badge/Python-scikit--learn-3776AB?logo=python&logoColor=white)](https://scikit-learn.org)
+[![Tests](https://github.com/raajbanga/epaData/actions/workflows/ci.yml/badge.svg)](https://github.com/raajbanga/epaData/actions/workflows/ci.yml)
+
+[Live demo](https://epadata.vercel.app) · [Features](#features) · [Screenshots](#screenshots) ·
+[How it works](#how-it-works) · [Quick start](#quick-start) · [Testing](#testing) ·
+[Docs](#documentation)
+
+</div>
 
 epaData is a web app for the EPA's Clean Air Markets Program Data (CAMPD). It pulls annual
 operating and emissions data for every U.S. power-plant unit from the EPA API or from your own
@@ -8,8 +32,9 @@ CSV and Excel files, checks it, and lets you search, map, analyze, and download 
 NOₓ model answers what-if questions, such as how a unit's emissions change with new controls or
 a fuel switch.
 
-**[Live demo →](https://epadata.vercel.app)** The hosted copy is read-only, so Retrieve and Upload
-only work when you run it yourself.
+**[Live demo →](https://epadata.vercel.app)** The hosted copy runs on Vercel with a Supabase
+database and file storage, so everything works there too, Retrieve and Upload included. Run
+locally, it uses the SQLite database in the repository.
 
 ![epaData home page: how SO₂, NOₓ, and CO₂ changed since 2015, what each pollutant is, and questions to start from](docs/screenshots/home.jpg)
 
@@ -276,13 +301,14 @@ The full list is in [docs/development.md](docs/development.md#environment-variab
 
 ## Tech stack
 
-| Area            | Built with                                                                           |
-| :-------------- | :----------------------------------------------------------------------------------- |
-| Web app         | Next.js 16, React 19, tRPC 11, TanStack Query, Tailwind CSS 4                        |
-| Data            | SQLite (libSQL) with Drizzle ORM; Python for reading uploads                         |
-| Charts and maps | Recharts, D3, Leaflet                                                                |
-| Prediction      | scikit-learn, trained offline and replayed in TypeScript, so no Python on the server |
-| Hosting         | Vercel                                                                               |
+| Area            | Built with                                                                                     |
+| :-------------- | :--------------------------------------------------------------------------------------------- |
+| Web app         | Next.js 16, React 19, tRPC 11, TanStack Query, Tailwind CSS 4                                  |
+| Data            | SQLite (libSQL) with Drizzle ORM; Python for reading uploads                                   |
+| Hosted data     | Supabase Postgres and Storage (the live demo only; see [hosting](docs/development.md#hosting)) |
+| Charts and maps | Recharts, D3, Leaflet                                                                          |
+| Prediction      | scikit-learn, trained offline and replayed in TypeScript, so no Python on the server           |
+| Hosting         | Vercel, with Supabase                                                                          |
 
 ## Testing
 
